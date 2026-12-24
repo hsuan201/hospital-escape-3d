@@ -211,7 +211,6 @@
     const endTitle = document.getElementById("endTitle");
     const endDesc = document.getElementById("endDesc");
 
-    // 預先解碼 scare.jpg 加速跳出
     scareImg.decoding = "sync";
     scareImg.loading = "eager";
 
@@ -552,7 +551,7 @@
     createWheelchair(5.5, -21.0, -0.8); createWheelchair(-2.2, -19.5, 0.3);
     createBin(10.0, 4.2); createBin(-9.5, 2.5); createBin(6.4, -9.5); createBin(-6.4, -9.5); createBin(3.5, -24.0);
 
-    // === 中央手術室明顯標誌 + 第 2 張符咒光柱 ===
+    // 中央手術室明顯標誌 + 第 2 張符咒光柱
     const orSignTex = makeSignTexture("← 手術室（符咒）");
     const orSign = new THREE.Mesh(
       new THREE.PlaneGeometry(3.8, 0.95),
@@ -616,7 +615,7 @@
     const ghostRedGlow = new THREE.PointLight(0xff2222, 0.9, 5); scene.add(ghostRedGlow);
     const ghost = { root: ghostSprite };
 
-    // === 音效（透過 Web Audio 放大 scream.mp3 音量 2.2 倍） ===
+    // 音效（透過 Web Audio 放大 scream.mp3 音量 2.2 倍）
     let audioCtx = null, bgDroneOsc = null, screamGain = null, screamConnected = false;
     let hasBgmFile = false, hasLaughFile = false, hasScreamFile = false;
     bgmAudio.addEventListener("canplaythrough", () => { hasBgmFile = true; });
@@ -639,7 +638,7 @@
         try {
           const src = audioCtx.createMediaElementSource(screamAudio);
           screamGain = audioCtx.createGain();
-          screamGain.gain.value = 2.2; // 放大嚇人音效
+          screamGain.gain.value = 2.2;
           src.connect(screamGain);
           screamGain.connect(audioCtx.destination);
           screamConnected = true;
@@ -668,7 +667,7 @@
       });
     }
 
-    // === 雙版本遊戲狀態 ===
+    // 雙版本遊戲狀態
     let isHardMode = true;
     const TALISMAN_RANGE = 8.0;
     const projectiles = [];
@@ -695,16 +694,29 @@
       scene.add(sp); projectiles.push({ mesh: sp, vel: dir.multiplyScalar(20), life: 1.8 });
     }
 
+    // 防止空白鍵與方向鍵捲動畫面造成跳動
     window.addEventListener("keydown", (e) => {
+      if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) {
+        e.preventDefault();
+      }
       keys[e.code] = true;
-      if (e.code === "Space" && running && onGround && !isRepairing && castLockTimer <= 0) { velY = 7.4; onGround = false; }
+      if (e.code === "Space" && running && onGround && !isRepairing && castLockTimer <= 0) {
+        velY = 7.4;
+        onGround = false;
+      }
       if (e.code === "KeyQ" && running) shootTalisman();
     });
     window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    // 收緊單次滑鼠移動上限與俯仰角，避免轉頭突然甩到地板
     document.addEventListener("mousemove", (e) => {
       if (!running || document.pointerLockElement !== renderer.domElement) return;
-      yaw -= e.movementX * 0.0022; pitch = Math.max(-0.6, Math.min(0.6, pitch - e.movementY * 0.002));
+      const mx = Math.max(-28, Math.min(28, e.movementX || 0));
+      const my = Math.max(-28, Math.min(28, e.movementY || 0));
+      yaw -= mx * 0.0018;
+      pitch = Math.max(-0.45, Math.min(0.45, pitch - my * 0.0016));
     });
+
     renderer.domElement.addEventListener("mousedown", (e) => {
       if (!running) return;
       if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock();
@@ -774,7 +786,6 @@
       dangerOverlay.style.opacity = 0;
 
       if (!win) {
-        // 立刻強制顯示 scare.jpg 並放大同步播放嚇人音效
         jumpscare.classList.remove("hidden");
         void jumpscare.offsetHeight;
         if (hasScreamFile) {
