@@ -1,0 +1,972 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>廢棄醫院 3D：停屍間逃脫（雙版本）</title>
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    body {
+      background: #000;
+      color: #e5e7eb;
+      font-family: "Noto Sans TC", "Microsoft JhengHei", system-ui, sans-serif;
+      overflow: hidden;
+      width: 100vw;
+      height: 100vh;
+    }
+    .hidden { display: none !important; }
+    #canvas-wrap { position: fixed; inset: 0; z-index: 1; }
+
+    #dangerOverlay {
+      position: fixed; inset: 0; pointer-events: none; z-index: 4;
+      background: radial-gradient(circle, transparent 34%, rgba(160, 0, 0, 0.88) 100%);
+      opacity: 0; transition: opacity 0.08s linear;
+    }
+    #crosshair {
+      position: fixed; top: 50%; left: 50%; width: 8px; height: 8px;
+      margin: -4px 0 0 -4px; border-radius: 50%;
+      border: 1.5px solid rgba(255,255,255,0.75);
+      pointer-events: none; z-index: 6;
+    }
+
+    #hud {
+      position: fixed; top: 14px; left: 18px; right: 18px;
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; z-index: 10; pointer-events: none; font-size: 14px;
+    }
+    .pill {
+      background: rgba(6, 14, 12, 0.84);
+      border: 1px solid rgba(110, 231, 183, 0.35);
+      padding: 7px 14px; border-radius: 8px; letter-spacing: 0.5px;
+    }
+    .pill strong { color: #facc15; margin-left: 4px; }
+
+    #prompt {
+      position: fixed; top: 56%; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.88); border: 1px solid #facc15; color: #fde047;
+      padding: 8px 18px; border-radius: 8px; font-size: 15px; font-weight: 800;
+      z-index: 10; pointer-events: none;
+    }
+
+    #repairWrap {
+      position: fixed; top: 63%; left: 50%; transform: translateX(-50%);
+      width: 260px; background: rgba(0,0,0,0.82);
+      border: 1.5px solid #facc15; border-radius: 8px;
+      padding: 5px; z-index: 10; pointer-events: none;
+    }
+    #repairBar {
+      width: 0%; height: 12px;
+      background: linear-gradient(90deg, #eab308, #4ade80);
+      border-radius: 4px;
+    }
+
+    #hint {
+      position: fixed; bottom: 12px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.74); color: #cbd5e1;
+      padding: 6px 14px; border-radius: 8px; font-size: 12px; z-index: 10;
+      pointer-events: none; white-space: nowrap;
+    }
+    #hint code { color: #38bdf8; font-weight: 700; }
+
+    .overlay {
+      position: fixed; inset: 0; background: rgba(3, 6, 5, 0.94);
+      display: flex; align-items: center; justify-content: center;
+      padding: 20px; z-index: 30;
+    }
+    .card {
+      width: min(560px, 95vw); background: #0c1412;
+      border: 2px solid #0f766e; border-radius: 14px;
+      padding: 30px 26px; text-align: center;
+      box-shadow: 0 0 60px rgba(15, 118, 110, 0.25);
+    }
+    .card h1, .card h2 {
+      color: #6ee7b7; font-size: 26px; letter-spacing: 1px; margin-bottom: 10px;
+    }
+    .subtitle { color: #94a3b8; font-size: 14px; line-height: 1.65; margin-bottom: 18px; }
+    .mode-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 18px;
+    }
+    .mode-box {
+      background: rgba(255,255,255,0.03);
+      border: 1.5px solid #334155; border-radius: 10px;
+      padding: 14px 12px; text-align: left; font-size: 12.5px; line-height: 1.7;
+      color: #cbd5e1;
+    }
+    .mode-box h3 { font-size: 15px; margin-bottom: 6px; }
+    .mode-box.easy h3 { color: #4ade80; }
+    .mode-box.hard h3 { color: #f87171; }
+
+    .btn-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .btn {
+      width: 100%; padding: 14px; border: none; border-radius: 10px;
+      background: #0f766e; color: #fff; font-size: 16px; font-weight: 800;
+      letter-spacing: 1px; cursor: pointer;
+    }
+    .btn:hover { background: #14b8a6; }
+    .btn.hard { background: #991b1b; }
+    .btn.hard:hover { background: #dc2626; }
+
+    #jumpscare {
+      position: fixed; inset: 0; background: #090000; z-index: 40;
+      display: flex; align-items: center; justify-content: center;
+      animation: jshake 0.04s infinite;
+    }
+    #jumpscare img {
+      width: min(96vw, 620px); height: min(96vh, 620px);
+      object-fit: cover;
+      filter: contrast(1.4) drop-shadow(0 0 45px #ff0000);
+    }
+    @keyframes jshake {
+      0% { transform: translate(-14px, 10px) scale(1.06); }
+      50% { transform: translate(14px, -10px) scale(1.12); }
+      100% { transform: translate(-8px, -12px) scale(1.08); }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-wrap"></div>
+  <div id="dangerOverlay"></div>
+  <div id="crosshair" class="hidden"></div>
+
+  <div id="hud" class="hidden">
+    <div class="pill">模式：<strong id="modeBadge">高難度</strong></div>
+    <div class="pill">配電箱：<strong id="panelCount">0 / 3</strong></div>
+    <div class="pill">符咒：<strong id="talismanAmmo">1 / 2</strong></div>
+    <div class="pill" id="ghostStatus">女鬼：漂移中</div>
+    <div class="pill" id="goalText">目標：開啟 3 個紅光配電箱</div>
+  </div>
+
+  <div id="prompt" class="hidden"></div>
+  <div id="repairWrap" class="hidden"><div id="repairBar"></div></div>
+  <div id="hint" class="hidden"></div>
+
+  <div id="jumpscare" class="hidden">
+    <img id="scareImg" src="scare.jpg" alt="" />
+  </div>
+
+  <audio id="bgmAudio" src="bgm.mp3" loop preload="auto"></audio>
+  <audio id="laughAudio" src="laugh.mp3" loop preload="auto"></audio>
+  <audio id="screamAudio" src="scream.mp3" preload="auto"></audio>
+
+  <div id="startScreen" class="overlay">
+    <div class="card">
+      <h1>廢棄醫院 3D：停屍間逃脫</h1>
+      <p class="subtitle">請選擇要遊玩的版本（建議戴上耳機，被抓時音效會更大聲）：</p>
+      <div class="mode-grid">
+        <div class="mode-box easy">
+          <h3>🟢 簡單版</h3>
+          • 開場直接給 <strong>2 張符咒</strong><br>
+          • 配電箱 <strong>按 E 秒開</strong><br>
+          • 符咒定身 <strong>2.0 秒</strong>（無硬直）<br>
+          • 女鬼速度固定 <strong>2.45</strong>，燈不閃滅
+        </div>
+        <div class="mode-box hard">
+          <h3>🔴 高難度版</h3>
+          • 開場 <strong>1 張符咒</strong>（另 1 張在手術室）<br>
+          • 配電箱要 <strong>按住 E 讀條 3 秒</strong><br>
+          • 符咒定身 <strong>1.5 秒</strong>＋硬直 0.45s<br>
+          • 女鬼怨氣加速＋燈光突然熄滅
+        </div>
+      </div>
+      <div class="btn-row">
+        <button id="startEasyBtn" class="btn">開始簡單版</button>
+        <button id="startHardBtn" class="btn hard">開始高難度版</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="endScreen" class="overlay hidden">
+    <div class="card">
+      <h2 id="endTitle">遊戲結束</h2>
+      <p id="endDesc" class="subtitle"></p>
+      <div class="btn-row">
+        <button id="retryEasyBtn" class="btn">重玩簡單版</button>
+        <button id="retryHardBtn" class="btn hard">重玩高難度版</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const wrap = document.getElementById("canvas-wrap");
+    const dangerOverlay = document.getElementById("dangerOverlay");
+    const crosshair = document.getElementById("crosshair");
+    const hud = document.getElementById("hud");
+    const modeBadgeEl = document.getElementById("modeBadge");
+    const panelCountEl = document.getElementById("panelCount");
+    const talismanAmmoEl = document.getElementById("talismanAmmo");
+    const ghostStatusEl = document.getElementById("ghostStatus");
+    const goalTextEl = document.getElementById("goalText");
+    const promptEl = document.getElementById("prompt");
+    const repairWrap = document.getElementById("repairWrap");
+    const repairBar = document.getElementById("repairBar");
+    const hintEl = document.getElementById("hint");
+    const jumpscare = document.getElementById("jumpscare");
+    const scareImg = document.getElementById("scareImg");
+    const bgmAudio = document.getElementById("bgmAudio");
+    const laughAudio = document.getElementById("laughAudio");
+    const screamAudio = document.getElementById("screamAudio");
+    const startScreen = document.getElementById("startScreen");
+    const endScreen = document.getElementById("endScreen");
+    const endTitle = document.getElementById("endTitle");
+    const endDesc = document.getElementById("endDesc");
+
+    // 預先解碼 scare.jpg 加速跳出
+    scareImg.decoding = "sync";
+    scareImg.loading = "eager";
+
+    function makeDirtyFloorTexture() {
+      const c = document.createElement("canvas"); c.width = 512; c.height = 512;
+      const g = c.getContext("2d");
+      g.fillStyle = "#203632"; g.fillRect(0, 0, 512, 512);
+      g.strokeStyle = "#0b1412"; g.lineWidth = 4;
+      for (let i = 0; i <= 512; i += 64) {
+        g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 512); g.stroke();
+        g.beginPath(); g.moveTo(0, i); g.lineTo(512, i); g.stroke();
+      }
+      for (let i = 0; i < 4800; i++) {
+        const r = Math.random();
+        g.fillStyle = r < 0.42 ? "#09110f" : (r < 0.72 ? "#32423d" : (r < 0.88 ? "#2e231a" : "#3a0e0e"));
+        g.globalAlpha = Math.random() * 0.4;
+        g.fillRect(Math.random() * 512, Math.random() * 512, 2 + Math.random() * 7, 2 + Math.random() * 7);
+      }
+      g.globalAlpha = 0.6; g.strokeStyle = "#070d0c"; g.lineWidth = 2;
+      for (let k = 0; k < 16; k++) {
+        let cx = Math.random() * 512, cy = Math.random() * 512;
+        g.beginPath(); g.moveTo(cx, cy);
+        for (let s = 0; s < 5; s++) { cx += (Math.random() - 0.5) * 44; cy += (Math.random() - 0.5) * 44; g.lineTo(cx, cy); }
+        g.stroke();
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping; tex.repeat.set(6, 10);
+      return tex;
+    }
+
+    function makeDirtyWallTexture() {
+      const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+      const g = c.getContext("2d");
+      g.fillStyle = "#2c3f3b"; g.fillRect(0, 0, 256, 130);
+      g.fillStyle = "#162a26"; g.fillRect(0, 130, 256, 126);
+      g.strokeStyle = "#0c1715"; g.lineWidth = 2;
+      for (let x = 0; x <= 256; x += 32) { g.beginPath(); g.moveTo(x, 130); g.lineTo(x, 256); g.stroke(); }
+      for (let i = 0; i < 2200; i++) {
+        g.fillStyle = Math.random() > 0.25 ? "#0a1210" : "#443a2e";
+        g.globalAlpha = Math.random() * 0.34;
+        g.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 4, 3 + Math.random() * 8);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    }
+
+    function makeMorgueLockerTexture() {
+      const c = document.createElement("canvas"); c.width = 256; c.height = 256;
+      const g = c.getContext("2d");
+      g.fillStyle = "#525e66"; g.fillRect(0, 0, 256, 256);
+      const rows = 3, cols = 2, rw = 128, rh = 256 / 3;
+      for (let r = 0; r < rows; r++) {
+        for (let col = 0; col < cols; col++) {
+          const x = col * rw + 6, y = r * rh + 6, w = rw - 12, h = rh - 12;
+          g.fillStyle = "#6c7982"; g.fillRect(x, y, w, h);
+          g.strokeStyle = "#1f262b"; g.lineWidth = 4; g.strokeRect(x, y, w, h);
+          g.fillStyle = "#11161a"; g.fillRect(x + w - 22, y + h / 2 - 4, 14, 8);
+          g.fillStyle = "#d1d5db"; g.fillRect(x + 14, y + 12, 30, 14);
+          g.fillStyle = "#111"; g.font = "bold 10px monospace";
+          g.fillText(`M-${r * 2 + col + 1}`, x + 17, y + 23);
+        }
+      }
+      return new THREE.CanvasTexture(c);
+    }
+
+    function makeSignTexture(text, bgColor = "#1e1b05", textColor = "#fde047") {
+      const c = document.createElement("canvas"); c.width = 512; c.height = 128;
+      const g = c.getContext("2d");
+      g.fillStyle = bgColor; g.fillRect(0, 0, 512, 128);
+      g.strokeStyle = textColor; g.lineWidth = 8; g.strokeRect(6, 6, 500, 116);
+      g.fillStyle = textColor; g.font = "bold 48px 'Microsoft JhengHei', sans-serif";
+      g.textAlign = "center"; g.textBaseline = "middle";
+      g.fillText(text, 256, 64);
+      return new THREE.CanvasTexture(c);
+    }
+
+    function makeFallbackTalisman() {
+      const c = document.createElement("canvas"); c.width = 128; c.height = 256;
+      const g = c.getContext("2d");
+      g.fillStyle = "#f7ef56"; g.fillRect(0, 0, 128, 256);
+      g.strokeStyle = "#dc2626"; g.lineWidth = 4; g.strokeRect(18, 52, 92, 62); g.strokeRect(18, 154, 92, 62);
+      g.fillStyle = "#111"; g.font = "bold 36px serif"; g.textAlign = "center";
+      g.fillText("奉", 64, 42); g.fillText("敕", 64, 95); g.fillText("鬼", 64, 150); g.fillText("定", 64, 208);
+      return new THREE.CanvasTexture(c);
+    }
+
+    const texLoader = new THREE.TextureLoader();
+    let talismanTex = makeFallbackTalisman();
+    texLoader.load("talisman.jpg", (t) => { talismanTex = t; });
+
+    scareImg.onerror = () => {
+      const c = document.createElement("canvas"); c.width = 400; c.height = 400;
+      const g = c.getContext("2d");
+      g.fillStyle = "#0b0b0b"; g.fillRect(0, 0, 400, 400);
+      g.fillStyle = "#e5e5e5"; g.beginPath(); g.ellipse(200, 200, 155, 190, 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = "#000";
+      g.beginPath(); g.ellipse(135, 155, 42, 48, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(265, 155, 42, 48, 0, 0, Math.PI * 2); g.fill();
+      g.beginPath(); g.ellipse(200, 285, 85, 65, 0, 0, Math.PI * 2); g.fill();
+      scareImg.src = c.toDataURL();
+    };
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x040908);
+    scene.fog = new THREE.FogExp2(0x040908, 0.05);
+
+    const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 95);
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    wrap.appendChild(renderer.domElement);
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    scene.add(new THREE.AmbientLight(0x1f3530, 0.54));
+
+    const flashlight = new THREE.SpotLight(0xecfdf5, 4.4, 34, Math.PI / 4, 0.48, 1.05);
+    const flashTarget = new THREE.Object3D();
+    flashTarget.position.set(0, -0.1, -6);
+    camera.add(flashlight); camera.add(flashTarget);
+    flashlight.target = flashTarget;
+    scene.add(camera);
+
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 56),
+      new THREE.MeshStandardMaterial({ map: makeDirtyFloorTexture(), roughness: 0.78, metalness: 0.12 })
+    );
+    floor.rotation.x = -Math.PI / 2; scene.add(floor);
+
+    const ceil = new THREE.Mesh(
+      new THREE.PlaneGeometry(36, 56),
+      new THREE.MeshStandardMaterial({ map: makeDirtyWallTexture(), roughness: 0.95 })
+    );
+    ceil.rotation.x = Math.PI / 2; ceil.position.y = 4.4; scene.add(ceil);
+
+    const wallMat = new THREE.MeshStandardMaterial({ map: makeDirtyWallTexture(), roughness: 0.9 });
+    const obstacles = [];
+    function addObstacle(x, z, w, d, height = 4.5, pad = 0.45) {
+      obstacles.push({ minX: x - w / 2 - pad, maxX: x + w / 2 + pad, minZ: z - d / 2 - pad, maxZ: z + d / 2 + pad, height });
+    }
+    function addWall(x, z, w, d) {
+      const m = new THREE.Mesh(new THREE.BoxGeometry(w, 4.5, d), wallMat);
+      m.position.set(x, 2.25, z); scene.add(m);
+      addObstacle(x, z, w, d, 4.5, 0.52);
+    }
+
+    addWall(-18, 0, 1, 56); addWall(18, 0, 1, 56);
+    addWall(0, 28, 36, 1);
+    addWall(-10.1, -28, 15.8, 1); addWall(10.1, -28, 15.8, 1);
+    addWall(-10, 15, 11, 0.7); addWall(10, 15, 11, 0.7);
+    addWall(0, 7.5, 8.5, 0.7);
+    addWall(-11, 0, 9.5, 0.7); addWall(11, -3.5, 9.5, 0.7);
+    addWall(-10, -11.5, 11, 0.7); addWall(10, -11.5, 11, 0.7);
+
+    // 出口鐵捲門
+    const rollerDoor = new THREE.Mesh(
+      new THREE.BoxGeometry(4.4, 3.6, 0.35),
+      new THREE.MeshStandardMaterial({ color: 0x3f474e, metalness: 0.8, roughness: 0.45 })
+    );
+    rollerDoor.position.set(0, 1.8, -27.8); scene.add(rollerDoor);
+    const exitLight = new THREE.PointLight(0x10b981, 2.8, 18); exitLight.position.set(0, 3.7, -25.2); scene.add(exitLight);
+    const exitSign = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.45, 0.12), new THREE.MeshBasicMaterial({ color: 0x10b981 }));
+    exitSign.position.set(0, 3.9, -27.5); scene.add(exitSign);
+
+    // 冷凍屍櫃
+    const lockerMat = new THREE.MeshStandardMaterial({ map: makeMorgueLockerTexture(), metalness: 0.78, roughness: 0.38 });
+    function createMorgueLockerWall(x, z, rotY = 0, count = 2) {
+      for (let i = 0; i < count; i++) {
+        const lx = x + (rotY === 0 ? i * 3.7 : 0), lz = z + (rotY !== 0 ? i * 3.7 : 0);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(3.6, 2.9, 1.1), lockerMat);
+        box.position.set(lx, 1.45, lz); box.rotation.y = rotY; scene.add(box);
+        addObstacle(lx, lz, rotY === 0 ? 3.6 : 1.1, rotY === 0 ? 1.1 : 3.6, 2.9, 0.45);
+      }
+    }
+    createMorgueLockerWall(-16.9, -22.5, Math.PI / 2, 2);
+    createMorgueLockerWall(16.9, -22.5, -Math.PI / 2, 2);
+    createMorgueLockerWall(-12.5, -26.9, 0, 1);
+    createMorgueLockerWall(9.0, -26.9, 0, 1);
+
+    function createAutopsyTable(x, z) {
+      const g = new THREE.Group();
+      const steel = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.88, roughness: 0.25 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.2, 0.8), steel); base.position.y = 0.1; g.add(base);
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.28, 0.75, 12), steel); ped.position.y = 0.52; g.add(ped);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.12, 1.1), steel); slab.position.y = 0.94; g.add(slab);
+      g.position.set(x, 0, z); scene.add(g);
+      addObstacle(x, z, 2.6, 1.1, 0.96, 0.35);
+    }
+    createAutopsyTable(-11.2, -17.0); createAutopsyTable(11.2, -17.0);
+    createAutopsyTable(-11.2, -21.8); createAutopsyTable(11.2, -21.8);
+
+    function createOperatingRoomSet(x, z) {
+      const g = new THREE.Group();
+      const matMetal = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.78, roughness: 0.35 });
+      const matPad = new THREE.MeshStandardMaterial({ color: 0x385852, roughness: 0.85 });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.25, 0.9), matMetal); base.position.y = 0.125; g.add(base);
+      const pillar = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.75, 0.45), matMetal); pillar.position.y = 0.55; g.add(pillar);
+      const table = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.18, 1.1), matPad); table.position.y = 0.98; g.add(table);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.65, 0.18, 1.1), matPad); head.position.set(-1.55, 1.12, 0); head.rotation.z = -0.35; g.add(head);
+      const armV = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 1.6), matMetal); armV.position.set(0.3, 3.6, 0); g.add(armV);
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.68, 0.75, 0.14, 18), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7 }));
+      disc.position.set(0.15, 2.75, 0); disc.rotation.z = 0.38; g.add(disc);
+      const bulb = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 0.05, 16), new THREE.MeshBasicMaterial({ color: 0xd1fae5 }));
+      bulb.position.set(0.12, 2.68, 0); bulb.rotation.z = 0.38; g.add(bulb);
+      g.position.set(x, 0, z); scene.add(g);
+      addObstacle(x, z, 2.8, 1.15, 1.0, 0.35);
+    }
+
+    function createIVStand(x, z) {
+      const g = new THREE.Group();
+      const metal = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85 });
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.06, 8), metal); base.position.y = 0.03; g.add(base);
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 2.15), metal); pole.position.y = 1.08; g.add(pole);
+      const hook = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.04, 0.04), metal); hook.position.y = 2.12; g.add(hook);
+      const bag = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.3, 0.08), new THREE.MeshBasicMaterial({ color: 0xbae6fd, transparent: true, opacity: 0.85 }));
+      bag.position.set(0.12, 1.92, 0); g.add(bag);
+      g.position.set(x, 0, z); scene.add(g);
+    }
+
+    function createHospitalBed(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const matWhite = new THREE.MeshStandardMaterial({ color: 0x9caea9, roughness: 0.9 });
+      const matMetal = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.75 });
+      const matSheet = new THREE.MeshStandardMaterial({ color: 0x3b5c55, roughness: 0.95 });
+      const mattress = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.24, 1.05), matWhite); mattress.position.y = 0.88; g.add(mattress);
+      const blanket = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.27, 1.07), matSheet); blanket.position.set(0.35, 0.89, 0); g.add(blanket);
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.08, 1.12), matMetal); frame.position.y = 0.72; g.add(frame);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.75, 1.12), matMetal); head.position.set(-1.18, 1.1, 0); g.add(head);
+      const foot = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.55, 1.12), matMetal); foot.position.set(1.18, 1.0, 0); g.add(foot);
+      [[-1.08,-0.46],[1.08,-0.46],[-1.08,0.46],[1.08,0.46]].forEach(([lx,lz]) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.72), matMetal);
+        leg.position.set(lx, 0.36, lz); g.add(leg);
+      });
+      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+      const isRotated = Math.abs(Math.sin(rotY)) > 0.7;
+      addObstacle(x, z, isRotated ? 1.12 : 2.4, isRotated ? 2.4 : 1.12, 1.0, 0.32);
+      createIVStand(x + (rotY === 0 ? -1.45 : 1.45), z + 0.7);
+    }
+
+    function createCabinet(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.1, 1.05, 0.7), new THREE.MeshStandardMaterial({ color: 0x3f635b, roughness: 0.75, metalness: 0.35 }));
+      body.position.y = 0.55; g.add(body);
+      const top = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.08, 0.75), new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.8 }));
+      top.position.y = 1.1; g.add(top);
+      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+      const isRot = Math.abs(Math.sin(rotY)) > 0.7;
+      addObstacle(x, z, isRot ? 0.75 : 2.15, isRot ? 2.15 : 0.75, 1.12, 0.32);
+    }
+
+    function createWheelchair(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.1, 0.68), new THREE.MeshStandardMaterial({ color: 0x1f2937 })); seat.position.y = 0.56; g.add(seat);
+      const back = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.68, 0.1), new THREE.MeshStandardMaterial({ color: 0x1f2937 })); back.position.set(0, 0.88, -0.3); g.add(back);
+      [-0.38, 0.38].forEach((wx) => {
+        const w = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.04, 8, 16), new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.8 }));
+        w.rotation.y = Math.PI / 2; w.position.set(wx, 0.35, 0); g.add(w);
+      });
+      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+      addObstacle(x, z, 0.85, 0.85, 0.85, 0.25);
+    }
+
+    function createMedCart(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.72, roughness: 0.35 });
+      const top = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.68), mat); top.position.y = 0.94; g.add(top);
+      const mid = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.68), mat); mid.position.y = 0.56; g.add(mid);
+      const bot = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.06, 0.68), mat); bot.position.y = 0.22; g.add(bot);
+      [[-0.52,-0.28],[0.52,-0.28],[-0.52,0.28],[0.52,0.28]].forEach(([lx,lz]) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.94), mat); leg.position.set(lx, 0.47, lz); g.add(leg);
+      });
+      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+      addObstacle(x, z, 1.15, 0.68, 0.95, 0.28);
+    }
+
+    function createVitalMonitor(x, z, rotY = 0) {
+      const g = new THREE.Group();
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 1.3), new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.7 })); stand.position.y = 0.65; g.add(stand);
+      const box = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.44, 0.32), new THREE.MeshStandardMaterial({ color: 0x1e293b })); box.position.y = 1.42; g.add(box);
+      const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.3), new THREE.MeshBasicMaterial({ color: 0x22c55e })); screen.position.set(0, 1.42, 0.165); g.add(screen);
+      g.position.set(x, 0, z); g.rotation.y = rotY; scene.add(g);
+    }
+
+    function createBin(x, z) {
+      const m = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.24, 0.72, 12), new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.6, roughness: 0.7 }));
+      m.position.set(x, 0.36, z); scene.add(m);
+      addObstacle(x, z, 0.6, 0.6, 0.72, 0.22);
+    }
+
+    function scatterFloorDebris() {
+      const syringeBodyMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
+      const needleMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+      const pillColors = [0xdc2626, 0xfef08a, 0x38bdf8, 0xf8fafc];
+      const bloodMat = new THREE.MeshBasicMaterial({ color: 0x4c0519, transparent: true, opacity: 0.74 });
+      for (let i = 0; i < 65; i++) {
+        const x = (Math.random() - 0.5) * 30, z = (Math.random() - 0.5) * 48;
+        if (i % 2 === 0) {
+          const sy = new THREE.Group();
+          const b = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 0.34, 8), syringeBodyMat); b.rotation.z = Math.PI / 2; sy.add(b);
+          const n = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.004, 0.18, 6), needleMat); n.rotation.z = Math.PI / 2; n.position.x = 0.24; sy.add(n);
+          sy.position.set(x, 0.03, z); sy.rotation.y = Math.random() * Math.PI * 2; scene.add(sy);
+        } else {
+          const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.055, 0.18, 10), new THREE.MeshStandardMaterial({ color: pillColors[i % pillColors.length], roughness: 0.4 }));
+          bottle.position.set(x, 0.06, z); bottle.rotation.z = Math.PI / 2; bottle.rotation.y = Math.random() * Math.PI * 2; scene.add(bottle);
+        }
+      }
+      for (let i = 0; i < 16; i++) {
+        const puddle = new THREE.Mesh(new THREE.CircleGeometry(0.55 + Math.random() * 0.75, 14), bloodMat);
+        puddle.rotation.x = -Math.PI / 2; puddle.position.set((Math.random() - 0.5) * 26, 0.015, (Math.random() - 0.5) * 44); scene.add(puddle);
+      }
+    }
+    scatterFloorDebris();
+
+    createOperatingRoomSet(-11.2, -5.2);
+    createVitalMonitor(-9.2, -6.6, Math.PI / 2);
+    createMedCart(-9.0, -3.5, 0.2);
+
+    createHospitalBed(12.2, 22.0, Math.PI); createHospitalBed(12.2, 18.2, Math.PI);
+    createHospitalBed(-12.2, 22.0, 0); createHospitalBed(-12.2, 18.2, 0);
+    createHospitalBed(-3.2, 11.2, 0); createHospitalBed(3.6, 2.2, Math.PI);
+    createHospitalBed(12.2, 10.5, Math.PI); createHospitalBed(12.2, 6.2, Math.PI);
+    createHospitalBed(12.2, 1.8, Math.PI); createHospitalBed(-12.2, 10.5, 0);
+    createHospitalBed(-12.2, 5.2, 0);
+
+    createCabinet(16.6, 3.5, -Math.PI / 2); createCabinet(16.6, -7.2, -Math.PI / 2);
+    createCabinet(-16.6, 6.0, Math.PI / 2); createCabinet(-16.6, -6.0, Math.PI / 2);
+    createMedCart(8.4, 20.0, 0.15); createMedCart(-8.2, 19.5, -0.2);
+    createMedCart(8.4, 3.6, -0.1); createMedCart(-4.0, -2.5, 0.25);
+    createMedCart(8.4, -14.5, 0.2); createMedCart(-8.4, -14.5, -0.18);
+    createVitalMonitor(10.0, 18.2, -Math.PI / 2); createVitalMonitor(-10.0, 18.2, Math.PI / 2);
+    createVitalMonitor(10.0, -17.0, -Math.PI / 2); createVitalMonitor(-10.0, -17.0, Math.PI / 2);
+    createWheelchair(6.8, 13.0, 0.8); createWheelchair(-6.8, 12.2, -0.7);
+    createWheelchair(6.5, -6.2, -1.2); createWheelchair(-6.5, -13.2, 0.5);
+    createWheelchair(5.5, -21.0, -0.8); createWheelchair(-2.2, -19.5, 0.3);
+    createBin(10.0, 4.2); createBin(-9.5, 2.5); createBin(6.4, -9.5); createBin(-6.4, -9.5); createBin(3.5, -24.0);
+
+    // === 中央手術室明顯標誌 + 第 2 張符咒光柱 ===
+    const orSignTex = makeSignTexture("← 手術室（符咒）");
+    const orSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.8, 0.95),
+      new THREE.MeshBasicMaterial({ map: orSignTex, side: THREE.DoubleSide })
+    );
+    orSign.position.set(-5.8, 3.3, -2.8);
+    orSign.rotation.y = Math.PI / 5;
+    scene.add(orSign);
+
+    const pickupSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: talismanTex, transparent: true }));
+    pickupSprite.scale.set(0.62, 1.15, 1);
+    pickupSprite.position.set(-10.5, 1.25, -3.2);
+    scene.add(pickupSprite);
+
+    const pickupBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.18, 0.55, 4.4, 14, 1, true),
+      new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+    );
+    pickupBeam.position.set(-10.5, 2.2, -3.2);
+    scene.add(pickupBeam);
+
+    const pickupLabel = new THREE.Sprite(
+      new THREE.SpriteMaterial({ map: makeSignTexture("第 2 張符咒", "#1a1400", "#fde047"), transparent: true })
+    );
+    pickupLabel.scale.set(2.2, 0.55, 1);
+    pickupLabel.position.set(-10.5, 2.5, -3.2);
+    scene.add(pickupLabel);
+
+    const pickupLight = new THREE.PointLight(0xfde047, 2.4, 9);
+    pickupLight.position.set(-10.5, 1.4, -3.2);
+    scene.add(pickupLight);
+    let pickupTaken = false;
+
+    // 3 區天花板日光燈
+    const zoneLights = [{ x: 0, z: 18 }, { x: 0, z: 0 }, { x: 0, z: -18 }].map((pos) => {
+      const tube = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.1, 0.28), new THREE.MeshBasicMaterial({ color: 0x1f2937 }));
+      tube.position.set(pos.x, 4.3, pos.z); scene.add(tube);
+      const light = new THREE.PointLight(0xd1fae5, 0.28, 30);
+      light.position.set(pos.x, 3.9, pos.z); scene.add(light);
+      return { tube, light, on: false, blackoutTimer: 0 };
+    });
+
+    // 3 個紅光配電箱
+    const panels = [
+      { x: -17.3, z: 20, rotY: Math.PI / 2, name: "南區病房配電箱", zone: 0 },
+      { x: 17.3,  z: 0,  rotY: -Math.PI / 2, name: "中區手術配電箱", zone: 1 },
+      { x: -17.3, z: -15, rotY: Math.PI / 2, name: "北區停屍間配電箱", zone: 2 }
+    ].map((pc) => {
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(new THREE.BoxGeometry(1.15, 1.55, 0.35), new THREE.MeshStandardMaterial({ color: 0x374151, metalness: 0.6 })); g.add(box);
+      const ind = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.26, 0.08), new THREE.MeshBasicMaterial({ color: 0xff1e1e })); ind.position.set(0, 0.38, 0.19); g.add(ind);
+      const pl = new THREE.PointLight(0xff2222, 2.8, 13); pl.position.set(0, 0.3, 0.9); g.add(pl);
+      g.position.set(pc.x, 1.65, pc.z); g.rotation.y = pc.rotY; scene.add(g);
+      return { ...pc, indicator: ind, light: pl, active: false };
+    });
+
+    // 去背 ghost.png 漂移女鬼
+    const ghostWalkTex = texLoader.load("ghost.png");
+    const ghostSprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: ghostWalkTex, transparent: true, alphaTest: 0.1 }));
+    ghostSprite.scale.set(2.15, 3.35, 1); ghostSprite.position.set(0, 1.78, -22); scene.add(ghostSprite);
+    const ghostRedGlow = new THREE.PointLight(0xff2222, 0.9, 5); scene.add(ghostRedGlow);
+    const ghost = { root: ghostSprite };
+
+    // === 音效（透過 Web Audio 放大 scream.mp3 音量 2.2 倍） ===
+    let audioCtx = null, bgDroneOsc = null, screamGain = null, screamConnected = false;
+    let hasBgmFile = false, hasLaughFile = false, hasScreamFile = false;
+    bgmAudio.addEventListener("canplaythrough", () => { hasBgmFile = true; });
+    laughAudio.addEventListener("canplaythrough", () => { hasLaughFile = true; });
+    screamAudio.addEventListener("canplaythrough", () => { hasScreamFile = true; });
+
+    function initAudio() {
+      if (!audioCtx) {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        audioCtx = new AC();
+      }
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (!bgDroneOsc) {
+        bgDroneOsc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        bgDroneOsc.type = "sine"; bgDroneOsc.frequency.value = 50; g.gain.value = 0.024;
+        bgDroneOsc.connect(g); g.connect(audioCtx.destination); bgDroneOsc.start();
+      }
+      if (!screamConnected) {
+        try {
+          const src = audioCtx.createMediaElementSource(screamAudio);
+          screamGain = audioCtx.createGain();
+          screamGain.gain.value = 2.2; // 放大嚇人音效
+          src.connect(screamGain);
+          screamGain.connect(audioCtx.destination);
+          screamConnected = true;
+        } catch (e) {}
+      }
+    }
+
+    function playSpark(freq = 160, dur = 0.14, vol = 0.11) {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+      osc.type = "sawtooth"; osc.frequency.setValueAtTime(freq, now); osc.frequency.exponentialRampToValueAtTime(60, now + dur);
+      g.gain.setValueAtTime(vol, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+      osc.connect(g); g.connect(audioCtx.destination); osc.start(now); osc.stop(now + dur);
+    }
+
+    function playFallbackScare() {
+      if (!audioCtx) return;
+      const now = audioCtx.currentTime;
+      [1150, 1520, 88].forEach((f, i) => {
+        const osc = audioCtx.createOscillator(), g = audioCtx.createGain();
+        osc.type = i === 2 ? "square" : "sawtooth";
+        osc.frequency.setValueAtTime(f, now); osc.frequency.exponentialRampToValueAtTime(f * 0.4, now + 0.95);
+        g.gain.setValueAtTime(0.001, now); g.gain.linearRampToValueAtTime(0.45 / (i + 1), now + 0.02); g.gain.exponentialRampToValueAtTime(0.001, now + 1.0);
+        osc.connect(g); g.connect(audioCtx.destination); osc.start(now); osc.stop(now + 1.05);
+      });
+    }
+
+    // === 雙版本遊戲狀態 ===
+    let isHardMode = true;
+    const TALISMAN_RANGE = 8.0;
+    const projectiles = [];
+    let talismanLeft = 1, talismanCooldown = 0, castLockTimer = 0, rangeWarnTimer = 0;
+    let running = false, yaw = 0, pitch = 0, velY = 0, onGround = true;
+    const BASE_HEIGHT = 1.72;
+    let ghostStunTimer = 0, panelsDone = 0, doorOpening = false;
+    let repairProgress = 0, isRepairing = false, sparkTimer = 0, blackoutCheckTimer = 6.0;
+    let lastTime = 0;
+    const keys = {};
+
+    function shootTalisman() {
+      if (!running || talismanLeft <= 0 || talismanCooldown > 0 || isRepairing) return;
+      const distToGhost = Math.hypot(camera.position.x - ghost.root.position.x, camera.position.z - ghost.root.position.z);
+      if (distToGhost > TALISMAN_RANGE) { rangeWarnTimer = 1.2; return; }
+      talismanLeft--;
+      talismanCooldown = 0.5;
+      castLockTimer = isHardMode ? 0.45 : 0;
+      talismanAmmoEl.textContent = `${talismanLeft} / 2`;
+
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: talismanTex, transparent: true }));
+      sp.scale.set(0.48, 0.92, 1); sp.position.copy(camera.position);
+      const dir = new THREE.Vector3(); camera.getWorldDirection(dir);
+      scene.add(sp); projectiles.push({ mesh: sp, vel: dir.multiplyScalar(20), life: 1.8 });
+    }
+
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (e.code === "Space" && running && onGround && !isRepairing && castLockTimer <= 0) { velY = 7.4; onGround = false; }
+      if (e.code === "KeyQ" && running) shootTalisman();
+    });
+    window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+    document.addEventListener("mousemove", (e) => {
+      if (!running || document.pointerLockElement !== renderer.domElement) return;
+      yaw -= e.movementX * 0.0022; pitch = Math.max(-0.6, Math.min(0.6, pitch - e.movementY * 0.002));
+    });
+    renderer.domElement.addEventListener("mousedown", (e) => {
+      if (!running) return;
+      if (document.pointerLockElement !== renderer.domElement) renderer.domElement.requestPointerLock();
+      else if (e.button === 0) shootTalisman();
+    });
+
+    function canMove(x, z, footY) {
+      for (const o of obstacles) {
+        if (x > o.minX && x < o.maxX && z > o.minZ && z < o.maxZ) {
+          if (o.height >= 2.0 || footY < o.height - 0.15) return false;
+        }
+      }
+      return true;
+    }
+
+    function startGame(hard) {
+      isHardMode = hard;
+      initAudio();
+      running = true;
+      panelsDone = 0; doorOpening = false; rollerDoor.position.y = 1.8;
+      talismanLeft = isHardMode ? 1 : 2;
+      pickupTaken = !isHardMode;
+      pickupSprite.visible = isHardMode;
+      pickupBeam.visible = isHardMode;
+      pickupLabel.visible = isHardMode;
+      pickupLight.visible = isHardMode;
+      orSign.visible = isHardMode;
+
+      ghostStunTimer = 0; talismanCooldown = 0; castLockTimer = 0; rangeWarnTimer = 0;
+      repairProgress = 0; isRepairing = false; blackoutCheckTimer = 6.0;
+      yaw = 0; pitch = 0; velY = 0; onGround = true;
+      camera.position.set(0, BASE_HEIGHT, 24);
+      ghost.root.position.set(0, 1.78, -22); ghost.root.material.rotation = 0; ghost.root.material.color.setHex(0xffffff);
+
+      if (hasBgmFile) { bgmAudio.volume = 0.2; bgmAudio.currentTime = 0; bgmAudio.play().catch(() => {}); }
+      laughAudio.pause(); laughAudio.currentTime = 0; laughAudio.volume = 0;
+      screamAudio.pause(); screamAudio.currentTime = 0;
+
+      zoneLights.forEach((zl) => { zl.on = false; zl.blackoutTimer = 0; zl.light.intensity = 0.28; zl.tube.material.color.setHex(0x1f2937); });
+      panels.forEach((p) => { p.active = false; p.indicator.material.color.setHex(0xff1e1e); p.light.color.setHex(0xff2222); p.light.intensity = 2.8; });
+      projectiles.forEach((pr) => scene.remove(pr.mesh)); projectiles.length = 0;
+
+      modeBadgeEl.textContent = isHardMode ? "🔴 高難度版" : "🟢 簡單版";
+      panelCountEl.textContent = "0 / 3";
+      talismanAmmoEl.textContent = `${talismanLeft} / 2`;
+      goalTextEl.textContent = isHardMode ? "目標：按住 E 重啟 3 個配電箱" : "目標：開啟 3 個紅光配電箱";
+      hintEl.innerHTML = isHardMode
+        ? "<code>WASD</code> 移動 ｜ <code>滑鼠</code> 轉頭 ｜ <code>空白鍵</code> 跳過病床 ｜ <code>左鍵/Q</code> 符咒(8m內,定身1.5s) ｜ <code>按住 E</code> 修配電箱3s ｜ <code>ESC</code> 釋放滑鼠"
+        : "<code>WASD</code> 移動 ｜ <code>滑鼠</code> 轉頭 ｜ <code>空白鍵</code> 跳過病床 ｜ <code>左鍵/Q</code> 符咒(8m內,定身2s,共2張) ｜ <code>E</code> 秒開配電箱 ｜ <code>ESC</code> 釋放滑鼠";
+
+      repairWrap.classList.add("hidden");
+      startScreen.classList.add("hidden"); endScreen.classList.add("hidden"); jumpscare.classList.add("hidden");
+      hud.classList.remove("hidden"); crosshair.classList.remove("hidden"); hintEl.classList.remove("hidden");
+      dangerOverlay.style.opacity = 0;
+
+      renderer.domElement.requestPointerLock();
+      lastTime = performance.now();
+      requestAnimationFrame(loop);
+    }
+
+    function endGame(win, desc) {
+      running = false;
+      bgmAudio.pause(); laughAudio.pause(); laughAudio.volume = 0;
+      repairWrap.classList.add("hidden");
+      if (document.pointerLockElement) document.exitPointerLock();
+      hud.classList.add("hidden"); crosshair.classList.add("hidden"); promptEl.classList.add("hidden"); hintEl.classList.add("hidden");
+      dangerOverlay.style.opacity = 0;
+
+      if (!win) {
+        // 立刻強制顯示 scare.jpg 並放大同步播放嚇人音效
+        jumpscare.classList.remove("hidden");
+        void jumpscare.offsetHeight;
+        if (hasScreamFile) {
+          screamAudio.currentTime = 0;
+          screamAudio.volume = 1.0;
+          screamAudio.play().catch(() => playFallbackScare());
+        } else {
+          playFallbackScare();
+        }
+        setTimeout(() => {
+          screamAudio.pause();
+          jumpscare.classList.add("hidden");
+          endTitle.textContent = "💀 你被留在停屍間了";
+          endTitle.style.color = "#f87171";
+          endDesc.textContent = desc;
+          endScreen.classList.remove("hidden");
+        }, 1250);
+      } else {
+        endTitle.textContent = "🚪 鐵捲門開啟！逃脫成功！";
+        endTitle.style.color = "#4ade80";
+        endDesc.textContent = desc;
+        endScreen.classList.remove("hidden");
+      }
+    }
+
+    document.getElementById("startEasyBtn").addEventListener("click", () => startGame(false));
+    document.getElementById("startHardBtn").addEventListener("click", () => startGame(true));
+    document.getElementById("retryEasyBtn").addEventListener("click", () => startGame(false));
+    document.getElementById("retryHardBtn").addEventListener("click", () => startGame(true));
+
+    function loop(now) {
+      if (!running) return;
+      const dt = Math.min(0.05, (now - lastTime) / 1000);
+      lastTime = now;
+
+      const footY = camera.position.y - BASE_HEIGHT;
+      if (castLockTimer > 0) castLockTimer -= dt;
+
+      if (!isRepairing && castLockTimer <= 0) {
+        const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw));
+        const right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+        const move = new THREE.Vector3();
+        if (keys["KeyW"] || keys["ArrowUp"]) move.add(fwd);
+        if (keys["KeyS"] || keys["ArrowDown"]) move.sub(fwd);
+        if (keys["KeyD"] || keys["ArrowRight"]) move.add(right);
+        if (keys["KeyA"] || keys["ArrowLeft"]) move.sub(right);
+        if (move.lengthSq() > 0) {
+          move.normalize().multiplyScalar(5.5 * dt);
+          if (canMove(camera.position.x + move.x, camera.position.z, footY)) camera.position.x += move.x;
+          if (canMove(camera.position.x, camera.position.z + move.z, footY)) camera.position.z += move.z;
+        }
+      }
+
+      if (!onGround) {
+        velY -= 16 * dt; camera.position.y += velY * dt;
+        if (camera.position.y <= BASE_HEIGHT) { camera.position.y = BASE_HEIGHT; velY = 0; onGround = true; }
+      }
+      camera.rotation.order = "YXZ"; camera.rotation.y = yaw; camera.rotation.x = pitch;
+
+      if (doorOpening && rollerDoor.position.y < 5.2) rollerDoor.position.y += 1.4 * dt;
+
+      let prompt = "";
+      if (isHardMode && !pickupTaken) {
+        pickupSprite.position.y = 1.25 + Math.sin(now * 0.004) * 0.1;
+        pickupLabel.position.y = 2.5 + Math.sin(now * 0.004) * 0.08;
+        if (Math.hypot(camera.position.x - pickupSprite.position.x, camera.position.z - pickupSprite.position.z) < 2.8) {
+          prompt = "按 [E] 撿取「第 2 張符咒」";
+          if (keys["KeyE"]) {
+            pickupTaken = true;
+            pickupSprite.visible = false; pickupBeam.visible = false; pickupLabel.visible = false; pickupLight.visible = false;
+            talismanLeft++; talismanAmmoEl.textContent = `${talismanLeft} / 2`;
+          }
+        }
+      }
+
+      const stunTime = isHardMode ? 1.5 : 2.0;
+      talismanCooldown = Math.max(0, talismanCooldown - dt);
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const pr = projectiles[i]; pr.life -= dt;
+        pr.mesh.position.addScaledVector(pr.vel, dt);
+        if (pr.mesh.position.distanceTo(ghost.root.position) < 1.95) {
+          ghostStunTimer = stunTime; scene.remove(pr.mesh); projectiles.splice(i, 1); continue;
+        }
+        if (pr.life <= 0) { scene.remove(pr.mesh); projectiles.splice(i, 1); }
+      }
+
+      if (rangeWarnTimer > 0) { rangeWarnTimer -= dt; prompt = "距離女鬼太遠！需靠近至 8m 內才能發射符咒"; }
+
+      isRepairing = false;
+      panels.forEach((p) => {
+        if (p.active) return;
+        if (Math.hypot(camera.position.x - p.x, camera.position.z - p.z) < 4.0) {
+          if (isHardMode) {
+            if (keys["KeyE"]) {
+              isRepairing = true; repairProgress += dt;
+              prompt = `維修「${p.name}」中… (電流聲會引來女鬼！)`;
+              sparkTimer -= dt;
+              if (sparkTimer <= 0) { playSpark(180 + Math.random() * 80, 0.12, 0.1); sparkTimer = 0.28; }
+              repairWrap.classList.remove("hidden");
+              repairBar.style.width = `${Math.min(100, (repairProgress / 3.0) * 100)}%`;
+              if (repairProgress >= 3.0) {
+                p.active = true; repairProgress = 0; isRepairing = false; repairWrap.classList.add("hidden");
+                p.indicator.material.color.setHex(0x22c55e); p.light.color.setHex(0x22c55e); p.light.intensity = 1.6;
+                const zl = zoneLights[p.zone]; zl.on = true; zl.light.intensity = 3.5; zl.tube.material.color.setHex(0xf0fdf4);
+                panelsDone++; panelCountEl.textContent = `${panelsDone} / 3`;
+                if (panelsDone >= 3) { doorOpening = true; goalTextEl.textContent = "鐵捲門開啟中！快衝向北側 EXIT！"; }
+              }
+            } else {
+              repairProgress = 0; repairWrap.classList.add("hidden");
+              prompt = `按住 [E] 3 秒重啟「${p.name}」`;
+            }
+          } else {
+            prompt = `按 [E] 重啟「${p.name}」`;
+            if (keys["KeyE"]) {
+              p.active = true;
+              p.indicator.material.color.setHex(0x22c55e); p.light.color.setHex(0x22c55e); p.light.intensity = 1.6;
+              const zl = zoneLights[p.zone]; zl.on = true; zl.light.intensity = 3.5; zl.tube.material.color.setHex(0xf0fdf4);
+              panelsDone++; panelCountEl.textContent = `${panelsDone} / 3`;
+              if (panelsDone >= 3) { doorOpening = true; goalTextEl.textContent = "鐵捲門開啟中！快衝向北側 EXIT！"; }
+            }
+          }
+        }
+      });
+      if (!isRepairing) { repairProgress = 0; repairWrap.classList.add("hidden"); }
+
+      if (isHardMode) {
+        blackoutCheckTimer -= dt;
+        if (blackoutCheckTimer <= 0) {
+          blackoutCheckTimer = 6 + Math.random() * 7;
+          const litZones = zoneLights.filter((z) => z.on && z.blackoutTimer <= 0);
+          if (litZones.length > 0 && Math.random() < 0.65) {
+            const target = litZones[Math.floor(Math.random() * litZones.length)];
+            target.blackoutTimer = 2.0; target.light.intensity = 0.08; target.tube.material.color.setHex(0x0f172a);
+            playSpark(420, 0.08, 0.16);
+          }
+        }
+        zoneLights.forEach((zl) => {
+          if (zl.blackoutTimer > 0) {
+            zl.blackoutTimer -= dt;
+            if (zl.blackoutTimer <= 0 && zl.on) { zl.light.intensity = 3.5; zl.tube.material.color.setHex(0xf0fdf4); }
+          }
+        });
+      }
+
+      const exitDist = Math.hypot(camera.position.x - 0, camera.position.z - (-27.5));
+      if (exitDist < 3.6) {
+        if (panelsDone >= 3) { endGame(true, "鐵捲門緩緩升起，你順利逃出了廢棄停屍間！"); return; }
+        else prompt = `還差 ${3 - panelsDone} 個配電箱才能升起 EXIT 鐵捲門`;
+      }
+      if (prompt) { promptEl.textContent = prompt; promptEl.classList.remove("hidden"); }
+      else promptEl.classList.add("hidden");
+
+      const baseSpeeds = [2.45, 2.75, 3.05, 3.25];
+      const ghostSpeed = isHardMode
+        ? baseSpeeds[Math.min(3, panelsDone)] + (isRepairing ? 0.55 : 0)
+        : 2.45;
+      const dist = Math.hypot(camera.position.x - ghost.root.position.x, camera.position.z - ghost.root.position.z);
+
+      if (ghostStunTimer > 0) {
+        ghostStunTimer -= dt;
+        ghostStatusEl.textContent = `女鬼：被符咒定身 (${ghostStunTimer.toFixed(1)}s)`;
+        ghostStatusEl.style.color = "#fde047"; ghost.root.material.color.setHex(0xfacc15);
+      } else {
+        ghost.root.material.color.setHex(0xffffff);
+        const toPlayer = new THREE.Vector3(camera.position.x - ghost.root.position.x, 0, camera.position.z - ghost.root.position.z).normalize();
+        const side = new THREE.Vector3(-toPlayer.z, 0, toPlayer.x);
+        const driftWave = Math.sin(now * 0.0022);
+        ghost.root.position.addScaledVector(toPlayer, ghostSpeed * dt);
+        ghost.root.position.addScaledVector(side, driftWave * 0.45 * dt);
+        ghost.root.position.y = 1.78 + Math.sin(now * 0.0028) * 0.14;
+        ghost.root.material.rotation = driftWave * 0.045;
+
+        if (dist <= TALISMAN_RANGE) { ghostStatusEl.textContent = `女鬼：射程內！(${ghostSpeed.toFixed(2)})`; ghostStatusEl.style.color = "#f87171"; }
+        else { ghostStatusEl.textContent = `女鬼：漂移中 (${ghostSpeed.toFixed(2)})`; ghostStatusEl.style.color = "#94a3b8"; }
+      }
+      ghostRedGlow.position.set(ghost.root.position.x, ghost.root.position.y, ghost.root.position.z);
+
+      const hearRadius = 18;
+      if (ghostStunTimer <= 0 && dist < hearRadius) {
+        const vol = Math.max(0, Math.min(0.9, 1 - (dist - 1.5) / (hearRadius - 1.5)));
+        if (hasLaughFile) { laughAudio.volume = vol; if (laughAudio.paused) laughAudio.play().catch(() => {}); }
+      } else if (hasLaughFile && !laughAudio.paused) { laughAudio.volume = 0; laughAudio.pause(); }
+
+      dangerOverlay.style.opacity = Math.max(0, Math.min(0.85, 1 - (dist - 1.5) / 10));
+      if (dist < 1.35 && ghostStunTimer <= 0) {
+        endGame(false, "冰冷的雙手抓住了你的肩膀，停屍間的燈光熄滅了……");
+        return;
+      }
+
+      renderer.render(scene, camera);
+      requestAnimationFrame(loop);
+    }
+  </script>
+</body>
+</html>
